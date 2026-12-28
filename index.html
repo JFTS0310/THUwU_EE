@@ -1,325 +1,68 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
-
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>THUwU | 東海大學選課模擬器</title>
-
-    <meta property="og:title" content="THUwU | 東海大學選課模擬器" />
-    <meta property="og:description" content="東海大學專用排課系統" />
-    <meta property="og:image" content="img/logo.png" />
-    
-    <link rel="preload" href="course-data/1151-data.json" as="fetch" crossorigin>
-    <link rel="preload" href="course-data/department.json" as="fetch" crossorigin>
-
-    <script src="js/config.js"></script>
-    <script defer src="https://use.fontawesome.com/releases/v5.3.1/js/all.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/jsbi@3.1.3/dist/jsbi-umd.min.js"></script>
-    
-    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
-
-    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.0/css/bulma.min.css">
-    <link rel="stylesheet" href="style.css">
-
-    <style>
-        @media screen and (min-width: 1024px) {
-            .sticky-panel {
-                position: -webkit-sticky;
-                position: sticky;
-                top: 4rem;
-                align-self: flex-start;
-                height: fit-content;
-                max-height: calc(100vh - 4rem);
-                overflow-y: auto;
-            }
-        }
-        .sticky-panel::-webkit-scrollbar { display: none; }
-        .sticky-panel { scrollbar-width: none; }
-        
-        .user-profile { display: flex; align-items: center; gap: 10px; }
-        .user-avatar { width: 32px; height: 32px; border-radius: 50%; }
-        .history-badge { font-size: 0.7rem; background: #ffe08a; color: #000; padding: 2px 6px; border-radius: 4px; margin-left: 5px; }
-
-        
-        .save-status {
-            font-size: 0.75rem;
-            color: #888;
-            margin-top: 5px;
-            text-align: right;
-            height: 1.2em;
-        }
-    </style>
+    <meta name="description" content="東海大學排課工具：找課、避開衝堂、算學分，課表可以下載和分享。">
+    <meta property="og:title" content="THUwU | 東海大學選課模擬器">
+    <meta property="og:description" content="找課、避開衝堂、算學分，課表可以下載和分享。">
+    <meta property="og:image" content="https://jfts0310.github.io/THUwU_EE/img/logo.png">
+    <meta name="theme-color" content="#3d5a78">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233d5a78'/%3E%3Cpath d='M7 8h5v7H7zM14 8h5v4h-5zM21 11h4v9h-4zM7 18h5v6H7zM14 15h5v9h-5z' fill='%23fff'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="css/app.css">
+    <link rel="modulepreload" href="js/main.js">
 </head>
-
-<body>
-    <input type="file" id="file-import" accept=".json" style="display: none;">
-    <nav class="navbar is-light is-fixed-top" role="navigation">
-        <div class="container">
-            <div class="navbar-brand">
-                <a class="navbar-item" href="#">
-                    <img src="img/brand.png" style="max-height: 2rem;">
-                </a>
-                <a role="button" class="navbar-burger" data-target="navMenu" aria-label="menu" aria-expanded="false">
-                    <span aria-hidden="true"></span>
-                    <span aria-hidden="true"></span>
-                    <span aria-hidden="true"></span>
-                </a>
-            </div>
-
-            <div class="navbar-menu" id="navMenu">
-                <div class="navbar-end">
-                    <div class="navbar-item">
-                        <div id="auth-container">
-                            <button class="button is-primary is-small" id="btn-login">
-                                <span class="icon"><i class="fab fa-google"></i></span>
-                                <span>登入同步</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+<body data-view="board">
+    <header class="bar">
+        <a class="brand" href="./">
+            <img src="img/brand.png" alt="東海大學" width="1134" height="328">
+            <span>選課模擬器</span>
+        </a>
+        <select id="semester" aria-label="學期"></select>
+        <p id="credits" class="credits" aria-live="polite"></p>
+        <div class="actions">
+            <button type="button" id="copy-link"></button>
+            <button type="button" id="download"></button>
+            <button type="button" id="more" class="square" aria-label="更多功能" popovertarget="menu"></button>
+            <div id="account"></div>
         </div>
+    </header>
+    <div id="menu" popover></div>
+    <div id="banner" class="banner" hidden></div>
+
+    <main>
+        <aside class="finder" aria-label="找課與已選課程">
+            <div class="tabs" role="tablist">
+                <button type="button" role="tab" id="tab-find" aria-controls="panel-find">找課</button>
+                <button type="button" role="tab" id="tab-mine" aria-controls="panel-mine">已選</button>
+            </div>
+            <section id="panel-find" role="tabpanel" aria-labelledby="tab-find">
+                <form id="filters" class="filters" role="search"></form>
+                <div id="results" class="results"></div>
+            </section>
+            <section id="panel-mine" role="tabpanel" aria-labelledby="tab-mine" class="results"></section>
+        </aside>
+        <section class="board" aria-label="課表">
+            <div id="timetable" class="timetable"></div>
+            <div id="untimed" class="untimed" hidden></div>
+        </section>
+    </main>
+
+    <nav class="dock" aria-label="切換畫面">
+        <button type="button" data-view="board"></button>
+        <button type="button" data-view="find"></button>
+        <button type="button" data-view="mine"></button>
     </nav>
 
-    <div class="container is-widescreen">
-        <div class="columns is-desktop">
-            <div class="column is-one-quarter-desktop sidebar sticky-panel">
-                <div class="field select is-fullwidth">
-                    <select id="semester-select"></select>
-                </div>
-                <div class="field">
-                    <p class="control has-icons-left has-icons-right">
-                        <input class="input" type="text" placeholder="載入課程資料中" disabled>
-                        <span class="icon is-small is-left"><i class="fas fa-search"></i></span>
-                    </p>
-                </div>
-                <div class="field select is-fullwidth">
-                    <select class="department" data-level="1"></select>
-                </div>
-                <div class="field select is-fullwidth is-hidden">
-                    <select class="department" data-level="2"></select>
-                </div>
-                <div class="field select is-fullwidth is-hidden">
-                    <select class="department" data-level="3"></select>
-                </div>
-
-                <div class="field select is-fullwidth">
-                    <select id="grade-filter">
-                        <option value="-1">全部年級</option>
-                        <option value="1">大一</option>
-                        <option value="2">大二</option>
-                        <option value="3">大三</option>
-                        <option value="4">大四</option>
-                        <option value="5">大五</option>
-                    </select>
-                </div>
-
-                <div class="field box is-small" id="user-tag-filter-container" style="padding: 0;">
-                    <div class="filter-header" style="padding: 0.75rem; cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
-                        <label class="label is-small" style="margin-bottom: 0; cursor: pointer;">我的標籤篩選</label>
-                        <span class="icon is-small"><i class="fas fa-chevron-down transition-icon"></i></span>
-                    </div>
-                    <div class="filter-content" id="user-tag-filters" style="padding: 0 0.75rem 0.75rem; display: none;">
-                        </div>
-                </div>
-
-                <div class="result course-panel course-list"></div>
-                <div class="course-panel">
-                    <span class="tag is-info credits"><span id="credits-count">0 學分</span><span class="credits-detail" id="credits-breakdown">必修: 0 | 選修: 0 | 通識: 0</span></span>
-                    <div class="selected course-list"></div>
-                </div>
-            </div>
-            <div class="column">
-                <div class="columns is-marginless">
-                    <div class="column">
-                        <div class="field chips" id="search-period"></div>
-                    </div>
-                    <div class="column has-text-right ">
-                        <button id="download" class="button is-small">
-                            <span class="icon is-small"><i class="fas fa-download"></i></span>
-                            <span>下載圖片</span>
-                        </button>
-                        <button id="copy-link" class="button is-small">
-                            <span class="icon is-small"><i class="fas fa-share-square"></i></span>
-                            <span>複製連結</span>
-                        </button>
-                        <button id="import" class="button is-small is-hidden">
-                            <span class="icon is-small"><i class="fas fa-file-import"></i></span>
-                            <span>匯入此課表</span>
-                        </button>
-                        <div class="dropdown is-right is-hoverable">
-                            <div class="dropdown-trigger">
-                                <button class="button is-small" aria-haspopup="true" aria-controls="setting">
-                                    <span class="icon is-small"><i class="fas fa-cog" aria-hidden="true"></i></span>
-                                </button>
-                            </div>
-                            <div class="dropdown-menu" id="setting" role="menu">
-                                <div class="dropdown-content has-text-left">
-                                    <div class="dropdown-item"></div>
-                                    <hr class="dropdown-divider">
-                                    <div class="dropdown-item is-hidden">
-                                        <button class="button is-small is-success is-light is-fullwidth" id="btn-auto-fill">
-                                            一鍵加入必修
-                                        </button>
-                                    </div>
-                                    <hr class="dropdown-divider">
-                                    <div class="dropdown-item">
-                                        <button class="button is-small is-danger is-light is-fullwidth" id="btn-clear-timetable">
-                                            清空課表
-                                        </button>
-                                    </div>
-                                    <hr class="dropdown-divider">
-                                    <div class="dropdown-item">
-                                        <button class="button is-small is-warning is-light is-fullwidth" id="btn-export-json">
-                                            匯出設定檔 (JSON)
-                                        </button>
-                                        <button class="button is-small is-info is-light is-fullwidth" id="btn-import-json" style="margin-top: 5px;">
-                                            匯入設定檔 (JSON)
-                                        </button>
-                                    </div>
-                                    <hr class="dropdown-divider">
-                                    <div class="dropdown-item">
-                                        <button class="button is-small is-danger is-light is-fullwidth" id="btn-manage-blocklist">
-                                            管理封鎖名單
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="table-container">
-                    <table class="timetable" id="timetable">
-                        <thead>
-                            <tr>
-                                <th></th>
-                                <th>Mon</th>
-                                <th>Tue</th>
-                                <th>Wed</th>
-                                <th>Thu</th>
-                                <th>Fri</th>
-                                <th class="weekend">Sat</th>
-                                <th class="weekend">Sun</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <footer class="footer has-text-centered">
-        <p>Original By <a href="https://github.com/splitline/NCTUwU" target="_blank">@splitline</a><br>Modified for JF0310</p>
+    <footer class="credit-line">
+        <span class="site-name">東海大學選課模擬器 THUwU</span>
+        <span id="updated"></span>
+        <span>資料來自<a href="https://course.thu.edu.tw" target="_blank" rel="noopener">東海大學課程資訊網</a>，選課請以學校公告為準。</span>
+        <span>原作 <a href="https://github.com/splitline/NCTUwU" target="_blank" rel="noopener">splitline/NCTUwU</a>，東海版 JF0310</span>
     </footer>
 
-    <template id="courseTemplate">
-        <div class="course">
-            <p>
-                <b class="modal-launcher" id="name"></b>
-                <span class="tag is-rounded" id="type"></span>
-            </p>
-            <div class="chips"></div>
-            <p id="detail"></p>
-            <a class="toggle-course">
-                <span class="icon"><i class="toggle-icon fas fa-plus"></i></span>
-            </a>
-        </div>
-    </template>
-
-    <div class="modal">
-        <div class="modal-background"></div>
-        <div class="modal-content" style="max-height: 90vh; overflow-y: auto;">
-            <div class="card">
-                <header class="card-header">
-                    <p class="card-header-title"></p>
-                    <a href="#" class="card-header-icon">
-                        <span class="icon"><i class="fas fa-times" aria-hidden="true"></i></span>
-                    </a>
-                </header>
-                <div class="card-content">
-                    <div class="content">
-                        <div class="columns">
-                            <div class="column is-6">
-                                <h4 class="title is-6">基本資訊</h4>
-                                <dl class="dl-horizontal">
-                                    <dt>課號</dt><dd id="modal-id"></dd>
-                                    <dt>學分</dt><dd id="modal-credit"></dd>
-                                    <dt>教師</dt><dd id="modal-teacher"></dd>
-                                    <dt>時間/教室</dt><dd id="modal-time"></dd>
-                                </dl>
-                                <hr>
-                                <h4 class="title is-6">評分方式</h4>
-                                <p id="modal-grading" class="is-size-7 has-text-grey">尚無資料</p>
-                                <hr>
-                                <div class="buttons is-centered">
-                                    <button class="button is-small is-danger is-light" id="btn-block-course">封鎖此課程</button>
-                                    <button class="button is-small is-danger is-light" id="btn-block-teacher">封鎖此老師</button>
-                                </div>
-                            </div>
-                            
-                            <div class="column is-6" style="border-left: 1px solid #eee;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                                    <h4 class="title is-6" style="margin-bottom: 0;">評價與筆記</h4>
-                                    <span id="review-semester-hint"></span>
-                                </div>
-                                
-                                <div class="field">
-                                    <label class="label is-small">自我評價</label>
-                                    <div class="control" id="star-rating">
-                                        <span class="star" data-value="1">★</span>
-                                        <span class="star" data-value="2">★</span>
-                                        <span class="star" data-value="3">★</span>
-                                        <span class="star" data-value="4">★</span>
-                                        <span class="star" data-value="5">★</span>
-                                    </div>
-                                </div>
-
-                                <div class="field">
-                                    <label class="label is-small">標籤註記</label>
-                                    <div class="tags-input-container" id="user-tags-container"></div>
-                                </div>
-
-                                <div class="field">
-                                    <label class="label is-small">備註</label>
-                                    <div class="control">
-                                        <textarea class="textarea is-small" id="user-note" placeholder="輸入備註... (自動儲存)"></textarea>
-                                    </div>
-                                    <div class="save-status" id="save-status"></div>
-                                </div>
-                                </div>
-                        </div>
-                    </div>
-                </div>
-                <footer class="card-footer">
-                    <a href="#" target="_blank" id="outline" class="card-footer-item">課程綱要與評分</a>
-                </footer>
-            </div>
-        </div>
-    </div>
-
-    <style id="custom-style"></style>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dom-to-image@2.6.0/src/dom-to-image.min.js"></script>
-    <script src="js/app.js"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const $navbarBurgers = Array.prototype.slice.call(document.querySelectorAll('.navbar-burger'), 0);
-            if ($navbarBurgers.length > 0) {
-                $navbarBurgers.forEach(el => {
-                    el.addEventListener('click', () => {
-                        const target = el.dataset.target;
-                        const $target = document.getElementById(target);
-                        el.classList.toggle('is-active');
-                        $target.classList.toggle('is-active');
-                    });
-                });
-            }
-        });
-    </script>
+    <noscript>這個網站需要開啟 JavaScript 才能使用。</noscript>
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>

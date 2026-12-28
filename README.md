@@ -1,4 +1,50 @@
 # THUwU | 東海大學選課模擬器
 
-> 這是一個修改自 [NCTUwU](https://github.com/splitline/NCTUwU) 的東海大學版本。
+https://jfts0310.github.io/THUwU_EE/
 
+排課、避開衝堂、算學分，不用登入就能用。改自 [NCTUwU](https://github.com/splitline/NCTUwU)，東海版由 JF0310 維護。
+
+## 可以做什麼
+
+- 用課名、老師、課號、教室找課，也可以只看某個系所、年級或類別
+- 點課表上的空格，找那個時段的課；勾「只看不衝堂的課」排除撞到的
+- 一次加入班上的必修課
+- 衝堂的課並排顯示，停開的課會提醒
+- 看評分方式，留下自己的評分、標籤和筆記
+- 下載課表圖片、用連結分享課表
+- 每個學期的課表分開存；用 Google 登入可以在不同裝置同步
+
+## 課程資料
+
+資料來自[東海大學課程資訊網](https://course.thu.edu.tw)，放在 `course-data/`：
+
+| 檔案 | 內容 |
+|---|---|
+| `index.json` | 有哪些學期 |
+| `1151.json` | 115-1 的課程，一門課一行 |
+| `1151.grading.json` | 115-1 的評分方式 |
+
+GitHub Actions 每天早上抓一次最新學期。學校公布新學期、課程超過 500 門之後，網站的學期選單就會自動多一個，不用改程式。
+
+想馬上更新，可以到 GitHub 的 Actions 頁面執行「更新課程資料」，或在自己的電腦執行：
+
+```
+python course-data/crawler.py          # 最新學期
+python course-data/crawler.py 114-2    # 指定學期
+```
+
+爬蟲只用 Python 標準函式庫，不用裝套件。如果 repo 連續 60 天沒有任何更新，GitHub 會停掉排程，到 Actions 頁面重新啟用即可。
+
+## 開發
+
+沒有建置步驟。在專案資料夾執行 `python -m http.server`，打開 http://localhost:8000 。
+
+| 檔案 | 內容 |
+|---|---|
+| `js/main.js` | 畫面與操作 |
+| `js/schedule.js` | 上課時間解析、衝堂、排版計算 |
+| `js/data.js` | 載入課程、搜尋、班級必修 |
+| `js/store.js`、`js/cloud.js` | 本機儲存、Google 登入同步 |
+| `js/timetable.js`、`js/export.js` | 課表畫面、匯出圖片 |
+
+測試：`python tests/test_crawler.py`，以及打開 http://localhost:8000/tests/ 。

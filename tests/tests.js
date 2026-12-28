@@ -1,0 +1,135 @@
+import { blocksOf, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, timeText, visibleRange } from '../js/schedule.js';
+import { classTree, normalize, prepare, requiredFor, searchCourses, typeOf } from '../js/data.js';
+import { decodeLegacy, readShare } from '../js/share.js';
+import { fromLegacy } from '../js/store.js';
+
+const results = [];
+
+async function test(name, run) {
+    try {
+        await run();
+        results.push({ name });
+    } catch (error) {
+        results.push({ name, error });
+    }
+}
+
+function same(actual, expected, label = '') {
+    const [a, b] = [actual, expected].map(value => JSON.stringify(value));
+    if (a !== b) throw new Error(`${label}\n得到 ${a}\n應為 ${b}`);
+}
+
+const make = (id, time, extra = {}) => ({ id, name: id, credit: 3, type: 'elective', segments: parseTime(time), ...extra });
+
+await test('逗號相連的兩天共用後面的教室', () => {
+    same(parseTime('四/1,2,五/6,7[HT007]'), [
+        { day: 4, periods: ['1', '2'], room: 'HT007' },
+        { day: 5, periods: ['6', '7'], room: 'HT007' },
+    ]);
+});
+
+await test('空白隔開的兩天各有教室，並照星期排序', () => {
+    same(parseTime('五/3[H103] 二/6,7[H104]'), [
+        { day: 2, periods: ['6', '7'], room: 'H104' },
+        { day: 5, periods: ['3'], room: 'H103' },
+    ]);
+    same(timeText(make('x', '五/3[H103] 二/6,7[H104]')), '二 6,7　五 3');
+});
+
+await test('晚上的節次不會變成第 1 節', () => {
+    same(slotsOf(make('x', '二/10,11,12[M146]')), ['2-10', '2-11', '2-12']);
+    same(slotsOf(make('x', '二/A,1,B')), ['2-A', '2-1', '2-B']);
+});
+
+await test('連續的節次併成一塊，中間隔開就分開', () => {
+    same(blocksOf(make('x', '一/2,3,4,7[H1]')).map(({ from, to }) => [from, to]), [[2, 4], [8, 8]]);
+    same(blocksOf(make('x', '一/4,B,5')).length, 1);
+});
+
+await test('重疊的課並排，沒重疊的佔滿', () => {
+    const blocks = layoutDay([{ from: 1, to: 3 }, { from: 2, to: 2 }, { from: 3, to: 4 }, { from: 6, to: 6 }]);
+    same(blocks.map(({ lane, lanes }) => [lane, lanes]), [[0, 2], [1, 2], [1, 2], [0, 1]]);
+});
+
+await test('衝堂要兩邊都列出來', () => {
+    const conflicts = findConflicts([make('A', '一/1,2'), make('B', '一/2,3'), make('C', '二/2')]);
+    same([...conflicts].map(([id, others]) => [id, others.map(other => other.id)]), [['A', ['B']], ['B', ['A']]]);
+});
+
+await test('有晚上或週末的課時自動展開', () => {
+    const settings = { hideWeekend: true, trimTimetable: true };
+    same(visibleRange([], settings).periods.length, 10);
+    const range = visibleRange([make('x', '六/11')], settings);
+    same([range.days.length, range.periods.at(-1).id], [6, '11']);
+});
+
+await test('學分統計', () => {
+    const sum = creditSummary([make('A', '', { type: 'required' }), make('B', '', { credit: 0.5 }), make('C', '', { type: 'sport', credit: 1 })]);
+    same(sum, { total: 4.5, required: 3, elective: 0.5, general: 0, other: 1 });
+});
+
+await test('分享連結：新格式和舊格式', () => {
+    same(readShare('?s=115-1&c=0001.1099'), { semester: '115-1', ids: ['0001', '1099'] });
+    const legacy = BigInt('000110992345').toString(36);
+    same(readShare(`?share=${legacy}`), { semester: '115-1', ids: ['0001', '1099', '2345'] });
+    same(decodeLegacy(BigInt('1099').toString(36)), ['1099']);
+    same(readShare('?s=115-1&c=<script>'), null);
+});
+
+await test('舊版選課資料轉換', () => {
+    same(fromLegacy({ 1099: true, '0001': true }), { '115-1': ['0001', '1099'] });
+    same(fromLegacy(null), {});
+});
+
+await test('搜尋時全形半形、臺台通用', () => {
+    same(normalize('電子學（Ⅱ）臺灣'), '電子學(ii)台灣');
+});
+
+await test('共同課程看單位分類', () => {
+    same(typeOf({ dept: 'S10', req: 1 }, '體育室'), 'sport');
+    same(typeOf({ dept: '360', req: 1 }, '電機工程學系'), 'required');
+    same(typeOf({ dept: '360', req: 2 }, '電機工程學系'), 'elective');
+});
+
+const { semesters } = await (await fetch('../course-data/index.json')).json();
+for (const { id, count } of semesters) {
+    const data = prepare(await (await fetch(`../course-data/${id.replace('-', '')}.json`)).json());
+
+    await test(`${id}：每門課的時間都讀得懂`, () => {
+        same(data.list.length, count);
+        for (const course of data.list) {
+            const time = course.time || '';
+            const rebuilt = (time.match(/[一二三四五六日]\/[0-9A-Z,]+/g) || [])
+                .flatMap(part => part.slice(2).split(',').filter(Boolean).map(period => `${'一二三四五六日'.indexOf(part[0]) + 1}-${period}`));
+            same([...course.slots].sort(), rebuilt.sort(), `${course.id} ${time}`);
+            const leftover = time.replace(/[一二三四五六日]\/[0-9A-Z,]+(\[[^\]]*\])?/g, '').replace(/[\s,]/g, '');
+            same(leftover, '', `${course.id} ${time}`);
+        }
+    });
+
+    await test(`${id}：搜尋、篩選、班級必修`, () => {
+        const context = { selected: [], blocked: { teachers: [], courses: [] }, reviews: {} };
+        const base = { text: '', dept: '', grade: '', type: '', free: false, slots: new Set(), tags: {} };
+        same(searchCourses(data, base, context).courses.length, 0);
+        const all = searchCourses(data, { ...base, dept: '360' }, context);
+        same(all.courses.length + all.stopped, data.list.filter(course => course.dept === '360').length);
+        const picked = all.courses.find(course => course.slots.length);
+        const free = searchCourses(data, { ...base, dept: '360', free: true }, { ...context, selected: [picked] }).courses;
+        same(free.filter(course => course !== picked && course.slots.some(slot => picked.slots.includes(slot))).length, 0);
+        same(free.includes(picked), true);
+        const blocked = searchCourses(data, { ...base, dept: '360' }, { ...context, blocked: { teachers: [picked.teacher], courses: [] } }).courses;
+        same(blocked.some(course => course.teacher === picked.teacher), false);
+        same(classTree(data)['電機系'].includes('1A'), true);
+        same(requiredFor(data, '電機系', '1A').every(course => ['電機系1A', '電機系1'].includes(course.class)), true);
+    });
+}
+
+const failed = results.filter(result => result.error);
+document.querySelector('#summary').textContent = failed.length ? `${failed.length} 項沒過` : `${results.length} 項全部通過`;
+for (const { name, error } of results) {
+    const item = document.createElement('li');
+    item.textContent = error ? `${name}：${error.message}` : name;
+    if (error) item.className = 'bad';
+    document.querySelector('#list').append(item);
+}
+window.testResult = { total: results.length, failed: failed.map(({ name, error }) => `${name}：${error.message}`) };

@@ -1,0 +1,46 @@
+name: 更新課程資料
+
+on:
+  schedule:
+    - cron: "17 22 * * *" # 台灣時間每天早上 6:17
+  workflow_dispatch:
+    inputs:
+      semesters:
+        description: "指定學期，例如 115-1；不填就是學校最新的學期"
+        required: false
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: course-data
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tests/test_crawler.py
+      - run: python course-data/crawler.py $SEMESTERS
+        env:
+          SEMESTERS: ${{ inputs.semesters }}
+      - name: 有變才上傳
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add course-data
+          if git diff --cached --quiet; then
+            echo "資料沒有變"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "更新課程資料 $(TZ=Asia/Taipei date +%Y-%m-%d)"
+          git pull --rebase
+          git push
+          # Actions 自己的 push 不會觸發 Pages，要另外叫它重新發布
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"

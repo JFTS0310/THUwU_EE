@@ -1,35 +1,52 @@
-const TIME_MAPPING = {
-  "A": "07:10 ~ 08:00",
-  "1": "08:10 ~ 09:00",
-  "2": "09:10 ~ 10:00",
-  "3": "10:20 ~ 11:10",
-  "4": "11:20 ~ 12:10",
-  "B": "12:10 ~ 13:00",
-  "5": "13:10 ~ 14:00",
-  "6": "14:10 ~ 15:00",
-  "7": "15:20 ~ 16:10",
-  "8": "16:20 ~ 17:10",
-  "9": "17:20 ~ 18:10",
-  "C": "18:20 ~ 19:10",
-  "D": "19:20 ~ 20:10",
-  "E": "20:20 ~ 21:10",
-  "F": "21:20 ~ 22:10"
+export const PERIODS = [
+    { id: 'A', start: '07:10', end: '08:00', extra: true },
+    { id: '1', start: '08:10', end: '09:00' },
+    { id: '2', start: '09:10', end: '10:00', breakAfter: true },
+    { id: '3', start: '10:20', end: '11:10' },
+    { id: '4', start: '11:20', end: '12:10' },
+    { id: 'B', start: '12:10', end: '13:00', lunch: true },
+    { id: '5', start: '13:10', end: '14:00' },
+    { id: '6', start: '14:10', end: '15:00', breakAfter: true },
+    { id: '7', start: '15:20', end: '16:10' },
+    { id: '8', start: '16:20', end: '17:10' },
+    { id: '9', start: '17:20', end: '18:10' },
+    { id: '10', start: '18:20', end: '19:10', extra: true, breakBefore: true },
+    { id: '11', start: '19:20', end: '20:10', extra: true },
+    { id: '12', start: '20:20', end: '21:10', extra: true },
+    { id: '13', start: '21:20', end: '22:10', extra: true },
+];
+
+export const PERIOD_INDEX = Object.fromEntries(PERIODS.map((period, index) => [period.id, index]));
+
+export const DAYS = ['一', '二', '三', '四', '五', '六', '日'];
+
+export const TYPES = {
+    required: '必修',
+    elective: '選修',
+    general: '通識',
+    sport: '體育',
+    language: '外語',
+    defense: '國防',
 };
 
-const COURSE_TYPE = ['選修', '必修', '通識', '體育', '軍訓', '外語'];
+export const GRADES = { 1: '一年級', 2: '二年級', 3: '三年級', 4: '四年級', 5: '五年級', M: '碩博士班' };
 
-const BERIEF_CODE = {
-  'A501': '核心(人文)',
-  'A502': '核心(社會)',
-  'A503': '核心(自然)',
-  'A504': '跨院',
-  'A505': '校基本'
-}
+export const REVIEW_TAGS = ['考試', '點名', '分組', '書面報告', '上台報告', '互動式', '禁電子產品', '筆記評分', '實地參訪'];
 
-const AVAILABLE_SEMESTERS = [
-    { year: '115', sem: '1', label: '115-1（上學期）' },
-];
-let YEAR = '115', SEMESTER = '1';
-const APP_URL = `${location.protocol}//${location.host}${location.pathname}`;
+// 舊版網站只有 115-1，沒有記學期的舊資料都算這個學期
+export const LEGACY_SEMESTER = '115-1';
 
-const DEV = location.hostname === '127.0.0.1';
+export const SCHOOL_SITE = 'https://course.thu.edu.tw';
+
+// Firebase 的網頁金鑰本來就是公開的，權限由 Firestore 規則控管
+export const FIREBASE = {
+    version: '12.7.0',
+    options: {
+        apiKey: 'AIzaSyBnq229MlVplzXrNMWe9ArSn3e3LKhap00',
+        authDomain: 'thu-ee-2e68d.firebaseapp.com',
+        projectId: 'thu-ee-2e68d',
+        storageBucket: 'thu-ee-2e68d.firebasestorage.app',
+        messagingSenderId: '689191907568',
+        appId: '1:689191907568:web:3dc3414c74c09a971c5235',
+    },
+};
