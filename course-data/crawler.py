@@ -1,6 +1,6 @@
 """東海大學課程資料爬蟲（只用 Python 標準函式庫）
 
-    python crawler.py                 更新最新學期；學校一公布新學期就會自動加進來
+    python crawler.py                 更新最新學期，並看看下一學期公布了沒，有就自動加進來
     python crawler.py 114-2 115-1     指定學期
     python crawler.py --details all   評分方式全部重抓（約 40 分鐘）
     python crawler.py --details 0     只抓課程清單，不抓評分方式
@@ -9,6 +9,9 @@
     index.json          有哪些學期（最新的在最前面）
     1151.json           課程清單
     1151.grading.json   評分方式，網頁打開課程說明時才載入
+
+新學期的課會先出現在學校的舊系統（fsis），那時還沒有教室、人數和評分方式，
+檔案裡會標 "early":true；等課程資訊網正式公布，就自動改用正式資料。
 """
 import argparse
 import datetime
@@ -18,10 +21,12 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 BASE = "https://course.thu.edu.tw"
+EARLY_BASE = "https://fsis.thu.edu.tw/wwwstud"
 HERE = Path(__file__).resolve().parent
 TAIPEI = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -33,18 +38,23 @@ MAX_SHRINK = 0.7          # 比上次少三成以上，當作學校網站出問�
 
 # ---------- 連線 ----------
 
-def get_json(path, tries=6):
-    request = urllib.request.Request(BASE + path, headers={"User-Agent": "Mozilla/5.0 (course timetable updater)"})
+def fetch(url, form=None, parse=str, tries=6):
+    data = urllib.parse.urlencode(form).encode() if form else None
+    request = urllib.request.Request(url, data, {"User-Agent": "Mozilla/5.0 (course timetable updater)"})
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
-                return json.loads(response.read().decode("utf-8-sig"))
+                return parse(response.read().decode("utf-8-sig"))
         except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as error:
             if isinstance(error, urllib.error.HTTPError) and error.code not in (429, 500, 502, 503, 504):
                 raise
             if attempt == tries - 1:
                 raise
             time.sleep(3 * 2 ** attempt)
+
+
+def get_json(path):
+    return fetch(BASE + path, parse=json.loads)
 
 
 # ---------- 解析 ----------
@@ -97,7 +107,7 @@ def parse_row(row, term):
     info = row[6]
     course = {
         "id": row[7],
-        "name": re.sub(r"\s+", " ", row[8]).strip(),
+        "name": plain(row[8]),
         "req": 3,
         "credit": credit_of(row[11], term),
         "time": re.sub(r"\s+", " ", row[9] or "").strip(),
@@ -176,6 +186,96 @@ def fetch_colleges(year, term, dept_names):
     return colleges
 
 
+# ---------- 舊系統：新學期的課會先出現在這裡 ----------
+
+EARLY_SKIP = {"S70", "engsub"}               # 外校、抵免用的項目，不是真的課
+EARLY_ENGLISH = {"S27", "S36", "S39"}        # 英文課在課程資訊網一律標英語授課
+EARLY_REQ = {"必修": 1, "必選": 2, "選修": 3}
+
+
+def early_time(text):
+    """還沒排教室時寫成「二3 二4 五2」，轉成平常的「二/3,4,五/2」。4.5 是第 4、5 節中間的 B 節。"""
+    if "/" in text:
+        return text
+    days = {}
+    for day, period in re.findall(r"([一二三四五六日])([0-9A-Z.]+)", text):
+        days.setdefault(day, []).append("B" if period == "4.5" else period)
+    return ",".join(f"{day}/{','.join(periods)}" for day, periods in days.items())
+
+
+def parse_early(page, term, dept):
+    """一列 9 欄：限修、代碼＋課名、老師、班級、必選修、學分、時間、備註、課程代碼。"""
+    if "</thead>" not in page:      # 沒課的系所也會有表頭，沒有就是學校網站出錯
+        raise ValueError(f"舊系統 {dept} 的頁面不完整")
+    courses = []
+    for row in page.split("</thead>")[-1].split("</tr>"):
+        cells = [plain(cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+        match = re.match(r"(\d{4}) (.+)", cells[1]) if len(cells) == 9 else None
+        if not match:
+            continue
+        class_name = re.sub(r"\s+(?=\d)", "", cells[3])
+        course = {
+            "id": match.group(1),
+            "name": match.group(2),
+            "req": EARLY_REQ.get(cells[4], 3),
+            "credit": credit_of(cells[5].replace(" ", ""), term),
+            "time": early_time(cells[6]),
+            "teacher": cells[2].replace("*", "/"),
+            "dept": dept,
+            "class": class_name,
+            "grades": grades_of(class_name),
+            "note": cells[7],
+        }
+        if dept in EARLY_ENGLISH:
+            course["eng"] = 1
+        courses.append({key: value for key, value in course.items() if value not in ("", None)})
+    return courses
+
+
+def fetch_early(year, term):
+    form = fetch(f"{EARLY_BASE}/frontend/CourseList.php")
+    options = re.search(r'name="i_majr".*?</select>', form, re.S).group(0)
+    depts = {code: name for code, name in re.findall(r'<option value="(\w+)"[^>]*>([^<]*)', options) if code not in EARLY_SKIP}
+    courses, english = {}, set()
+    for count, dept in enumerate(depts, 1):
+        for level in "AEF":     # 日間部、進修部、研究所
+            page = fetch(f"{EARLY_BASE}/COURSE/05_deptopServer.php", {
+                "sel_id": "", "i_year": year, "i_term": term, "i_majr": dept, "i_stype": level, "i_teac": "", "i_cour": ""})
+            for course in parse_early(page, term, dept):
+                if dept == "engpro":
+                    english.add(course["id"])
+                else:
+                    courses[course["id"]] = course
+            time.sleep(0.2)
+        if count == 20 and not courses:
+            break               # 前 20 個系所都沒課，就是還沒公布
+    for course_id in english & courses.keys():
+        courses[course_id]["eng"] = 1
+    full_names = {}
+    for path in sorted(HERE.glob("[0-9]" * 4 + ".json")):
+        full_names.update(read_json(path, {}).get("depts", {}))
+    used = {course["dept"] for course in courses.values()}
+    return [courses[key] for key in sorted(courses)], {code: full_names.get(code, depts[code]) for code in used}
+
+
+def early_colleges(dept_names):
+    """舊系統的學院分類不一樣，沿用最近一個正式學期的。"""
+    official = [data for data in (read_json(path, {}) for path in sorted(HERE.glob("[0-9]" * 4 + ".json"))) if not data.get("early")]
+    colleges = [[name, [code for code in codes if code in dept_names]] for name, codes in (official[-1]["colleges"] if official else [])]
+    colleges = [item for item in colleges if item[1]]
+    rest = sorted(set(dept_names) - {code for _, codes in colleges for code in codes})
+    return colleges + ([["其他單位", rest]] if rest else [])
+
+
+def keep_teacher_order(courses, old):
+    """兩個網站的合授老師順序不同。使用者的評分是用「課名＋老師」記的，同一組人就沿用原本的順序。"""
+    before = {course["id"]: course.get("teacher", "") for course in old}
+    for course in courses:
+        teacher = before.get(course["id"], "")
+        if teacher and sorted(teacher.split("/")) == sorted(course.get("teacher", "").split("/")):
+            course["teacher"] = teacher
+
+
 def fetch_grading(year, term, course_id):
     detail = get_json(f"/api/course-detail?year={year}&term={term}&currcode={course_id}")
     items = []
@@ -223,6 +323,11 @@ def update(year, term, detail_mode):
     previous = read_json(path, {})
     courses, dept_names = fetch_courses(year, term)
     old = previous.get("courses", [])
+    early = False
+    if term in ("1", "2") and (not old or previous.get("early")) and len(courses) < max(MIN_COURSES, len(old) * MAX_SHRINK):
+        print(f"{label}：課程資訊網還沒公布，改看舊系統", flush=True)
+        courses, dept_names = fetch_early(year, term)
+        early = True
     print(f"{label}：{len(courses)} 門課（上次 {len(old)} 門）", flush=True)
 
     if not old and len(courses) < MIN_COURSES and term in ("1", "2"):
@@ -231,19 +336,21 @@ def update(year, term, detail_mode):
     if old and len(courses) < len(old) * MAX_SHRINK:
         raise SystemExit(f"{label}：課程數突然變少，可能是學校網站異常，保留舊資料")
 
-    colleges = fetch_colleges(year, term, dept_names)
+    keep_teacher_order(courses, old)
+    colleges = early_colleges(dept_names) if early else fetch_colleges(year, term, dept_names)
     updated = previous.get("updated")
     if courses != old or not updated:
         updated = datetime.datetime.now(TAIPEI).strftime("%Y-%m-%d %H:%M")
     dump = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    write_lines(path, {"semester": label, "updated": updated, "depts": dict(sorted(dept_names.items())), "colleges": colleges},
+    head = {"semester": label, "updated": updated, **({"early": True} if early else {})}
+    write_lines(path, {**head, "depts": dict(sorted(dept_names.items())), "colleges": colleges},
                 "courses", [dump(course) for course in courses])
 
     grading_path = HERE / f"{code}.grading.json"
     grading = read_json(grading_path, {}).get("grading", {})
     alive = {course["id"] for course in courses}
     grading = {key: value for key, value in grading.items() if key in alive}
-    todo = pick_details(courses, grading, detail_mode)
+    todo = [] if early else pick_details(courses, grading, detail_mode)
     failed = 0
     for count, course_id in enumerate(todo, 1):
         try:
@@ -273,6 +380,10 @@ def write_index():
     return semesters
 
 
+def next_term(year, term):
+    return (year, "2") if term == "1" else (str(int(year) + 1), "1")
+
+
 def main():
     parser = argparse.ArgumentParser(description="東海大學課程資料爬蟲")
     parser.add_argument("semesters", nargs="*", help="例如 115-1；不寫就是最新學期")
@@ -282,12 +393,19 @@ def main():
         parser.error("--details 要填數字或 all")
 
     targets = [tuple(item.split("-")) for item in args.semesters]
+    upcoming = None
     if not targets:
         terms = [(item["year"], item["term"]) for item in get_json("/api/terms") if item["term"] in ("1", "2")]
         targets = sorted(terms, key=lambda item: (int(item[0]), int(item[1])), reverse=True)[:1]
         print("學校目前最新的學期：" + "-".join(targets[0]))
+        upcoming = next_term(*targets[0])
     for year, term in targets:
         update(year, term, args.details)
+    if upcoming:
+        try:
+            update(*upcoming, args.details)
+        except (Exception, SystemExit) as error:    # 下一學期抓不到，不影響這學期的更新
+            print(f"{'-'.join(upcoming)}：這次沒抓到，下次再試（{error}）")
     print("網頁上的學期：" + "、".join(item["id"] for item in write_index()))
 
 

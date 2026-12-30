@@ -67,5 +67,37 @@ class RowTest(unittest.TestCase):
         })
 
 
+class EarlyTest(unittest.TestCase):
+    PAGE = (
+        "<table><thead><tr><td>限修</td></tr></thead>\n<td><font>★</font></td> "
+        """<td><a href="#" onClick="window.open('http://desc.ithu.tw/115/2/1098', '_blank')">\n        1098&nbsp電子學（Ⅱ）</a> </td>"""
+        "<td>田青禾*陳昱仁</td><td>電機系 2B,3</td><td>必修</td><td>0 - 3</td><td>&nbsp;&nbsp;二4&nbsp;&nbsp;二4.5&nbsp;&nbsp;五10</td>"
+        "<td>B班</td><td><a href='x'>36030</a></td></tr></table>"
+    )
+
+    def test_row(self):
+        self.assertEqual(crawler.parse_early(self.PAGE, "2", "360"), [{
+            "id": "1098", "name": "電子學（Ⅱ）", "req": 1, "credit": 3, "time": "二/4,B,五/10", "teacher": "田青禾/陳昱仁",
+            "dept": "360", "class": "電機系2B,3", "grades": "23", "note": "B班",
+        }])
+
+    def test_broken_page(self):
+        with self.assertRaises(ValueError):
+            crawler.parse_early("Internal Error", "2", "360")
+
+    def test_time_with_rooms_stays(self):
+        self.assertEqual(crawler.early_time("五/3[H103] 二/6,7[H104]"), "五/3[H103] 二/6,7[H104]")
+        self.assertEqual(crawler.early_time(""), "")
+
+    def test_teacher_order(self):
+        courses = [{"id": "1", "teacher": "乙/甲"}, {"id": "2", "teacher": "丙"}, {"id": "3"}]
+        crawler.keep_teacher_order(courses, [{"id": "1", "teacher": "甲/乙"}, {"id": "2", "teacher": "丁"}])
+        self.assertEqual(courses, [{"id": "1", "teacher": "甲/乙"}, {"id": "2", "teacher": "丙"}, {"id": "3"}])
+
+    def test_next_term(self):
+        self.assertEqual(crawler.next_term("115", "1"), ("115", "2"))
+        self.assertEqual(crawler.next_term("115", "2"), ("116", "1"))
+
+
 if __name__ == "__main__":
     unittest.main()

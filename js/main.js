@@ -1,4 +1,4 @@
-import { GRADES, REVIEW_TAGS, SCHOOL_SITE, TYPES } from './config.js';
+import { EARLY_SITE, GRADES, REVIEW_TAGS, SCHOOL_SITE, TYPES } from './config.js';
 import { $, confirmDialog, el, fill, icon, openDialog, saveFile, toast } from './dom.js';
 import { classTree, hasFilter, loadGrading, loadSemester, loadSemesters, requiredFor, reviewKey, searchCourses } from './data.js';
 import { creditSummary, findConflicts, roomsOf, slotText, timeText } from './schedule.js';
@@ -67,7 +67,7 @@ function renderHeader() {
         el('span', {}, parts.map(([name, value]) => el('span', {}, `${name} ${value}`))),
     );
     $('#tab-mine').textContent = courses.length ? `已選 ${courses.length}` : '已選';
-    $('#updated').textContent = `${app.data.semester} 課程資料更新於 ${app.data.updated}`;
+    $('#updated').textContent = `${app.data.semester} 課程資料更新於 ${app.data.updated}${app.data.early ? '（學校還沒公布教室和人數，課程可能會再調整）' : ''}`;
 }
 
 function setView(view) {
@@ -365,7 +365,7 @@ function openCourse(course) {
                 course.limit !== undefined && fact('人數', `上限 ${course.limit}，已選 ${course.now ?? 0}（${app.data.updated.slice(5, 10).replace('-', '/')} 的資料）`),
                 fact('備註', course.note)),
             el('h3', {}, '評分方式'), grading,
-            el('p', {}, el('a', { href: `${SCHOOL_SITE}/view/${app.semester.replace('-', '/')}/${course.id}`, target: '_blank', rel: 'noopener' }, '在學校網頁看授課大綱'))),
+            el('p', {}, el('a', { href: `${app.data.early ? EARLY_SITE : `${SCHOOL_SITE}/view`}/${app.semester.replace('-', '/')}/${course.id}`, target: '_blank', rel: 'noopener' }, '在學校網頁看授課大綱'))),
         reviewForm(course),
         el('div.blocks', {}, block('courses', course.id, '這門課'), course.teacher && block('teachers', course.teacher, '這位老師')));
 

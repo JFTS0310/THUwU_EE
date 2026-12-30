@@ -26,10 +26,12 @@ https://jfts0310.github.io/THUwU_EE/
 
 GitHub Actions 每天早上抓一次最新學期。學校公布新學期、課程超過 500 門之後，網站的學期選單就會自動多一個，不用改程式。
 
+新學期的課會先出現在學校的[開課明細查詢](https://fsis.thu.edu.tw/wwwstud/frontend/CourseList.php)，比課程資訊網早。爬蟲會先用那邊的資料上架（檔案裡標 `"early":true`，還沒有教室、人數、評分方式和英文課名），等課程資訊網公布後自動換成正式資料。
+
 想馬上更新，可以到 GitHub 的 Actions 頁面執行「更新課程資料」，或在自己的電腦執行：
 
 ```
-python course-data/crawler.py          # 最新學期
+python course-data/crawler.py          # 最新學期，加上已經先公布的下一學期
 python course-data/crawler.py 114-2    # 指定學期
 ```
 

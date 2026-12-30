@@ -1,5 +1,5 @@
 import { blocksOf, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, timeText, visibleRange } from '../js/schedule.js';
-import { classTree, normalize, prepare, requiredFor, searchCourses, typeOf } from '../js/data.js';
+import { classTree, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf } from '../js/data.js';
 import { decodeLegacy, readShare } from '../js/share.js';
 import { fromLegacy } from '../js/store.js';
 
@@ -91,6 +91,16 @@ await test('共同課程看單位分類', () => {
     same(typeOf({ dept: '360', req: 2 }, '電機工程學系'), 'elective');
 });
 
+await test('必修班級：還沒正式公布的學期，開放加修的年級不算', () => {
+    const classes = (name, early) => requiredClasses({ type: 'required', class: name }, early).map(pair => pair.join('')).join(' ');
+    same(classes('電機系1A'), '電機系1A');
+    same(classes('資工系1,2'), '');
+    same(classes('電機系2B,3', true), '電機系2B');
+    same(classes('化材系2A,2B', true), '化材系2A 化材系2B');
+    same(classes('生科系1,生科系生醫組1,2', true), '生科系1 生科系生醫組1');
+    same(['電機碩2', '電機系3,4,電機碩1,2', '共必修3,4', '企管系2,會計系2', ''].map(name => classes(name, true)), ['', '', '', '', '']);
+});
+
 const { semesters } = await (await fetch('../course-data/index.json')).json();
 for (const { id, count } of semesters) {
     const data = prepare(await (await fetch(`../course-data/${id.replace('-', '')}.json`)).json());
@@ -120,7 +130,7 @@ for (const { id, count } of semesters) {
         const blocked = searchCourses(data, { ...base, dept: '360' }, { ...context, blocked: { teachers: [picked.teacher], courses: [] } }).courses;
         same(blocked.some(course => course.teacher === picked.teacher), false);
         same(classTree(data)['電機系'].includes('1A'), true);
-        same(requiredFor(data, '電機系', '1A').every(course => ['電機系1A', '電機系1'].includes(course.class)), true);
+        same(requiredFor(data, '電機系', '1A').every(course => /^電機系1(A|,|$)/.test(course.class)), true);
     });
 }
 

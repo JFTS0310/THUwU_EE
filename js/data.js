@@ -96,15 +96,37 @@ export function searchCourses(data, filter, { selected, blocked, reviews }) {
     return { courses, stopped };
 }
 
+/**
+ * 這門必修是開給哪些班的：「電機系1A」→ [['電機系', '1A']]
+ * 還沒正式公布的學期會把開放加修的年級也寫進來：「電機系2B,3」是 2B 的必修，大三只是可以修，所以只算第一個年級；
+ * 「生科系1,生科系生醫組1,2」是同系的兩組，各自算。
+ */
+export function requiredClasses(course, early) {
+    const text = course.class || '';
+    if (course.type !== 'required' || course.stop || (!early && text.includes(','))) return [];
+    const found = [];
+    let first = '';
+    let dept = '';
+    let grade = '';
+    for (const part of text.split(',')) {
+        const match = /^([^\d,()（）碩博專共]*)(\d)([A-Z甲乙丙]?)$/.exec(part);
+        if (!match) return [];
+        if (match[1]) [dept, grade] = [match[1], match[2]];
+        first ||= dept;
+        if (!first || !dept.startsWith(first)) return [];
+        if (match[2] === grade) found.push([dept, match[2] + match[3]]);
+    }
+    return found;
+}
+
 /** 有必修課的班級：{ 電機系: ['1A', '1B', '2A', …] } */
 export function classTree(data) {
     const tree = {};
     for (const course of data.list) {
-        const match = course.type === 'required' && !course.stop && /^([^\d,()（）碩博專共]+)(\d)([A-Z甲乙丙]?)$/.exec(course.class || '');
-        if (!match) continue;
-        const [, dept, grade, section] = match;
-        (tree[dept] ??= {})[grade] ??= new Set();
-        if (section) tree[dept][grade].add(section);
+        for (const [dept, [grade, section]] of requiredClasses(course, data.early)) {
+            (tree[dept] ??= {})[grade] ??= new Set();
+            if (section) tree[dept][grade].add(section);
+        }
     }
     return Object.fromEntries(Object.entries(tree).sort(([a], [b]) => a.localeCompare(b, 'zh-Hant')).map(([dept, grades]) => [
         dept,
@@ -114,6 +136,6 @@ export function classTree(data) {
 
 /** 電機系1A 的必修 = 開給「電機系1A」和「電機系1」的必修 */
 export function requiredFor(data, dept, group) {
-    const names = new Set([dept + group, dept + group[0]]);
-    return data.list.filter(course => course.type === 'required' && !course.stop && names.has(course.class));
+    return data.list.filter(course => requiredClasses(course, data.early)
+        .some(([name, target]) => name === dept && (target === group || target === group[0])));
 }

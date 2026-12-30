@@ -38,6 +38,9 @@ export const LEGACY_SEMESTER = '115-1';
 
 export const SCHOOL_SITE = 'https://course.thu.edu.tw';
 
+// 課程資訊網還沒公布的學期（資料裡標 early），授課大綱先看這裡
+export const EARLY_SITE = 'https://desc.ithu.tw';
+
 // Firebase 的網頁金鑰本來就是公開的，權限由 Firestore 規則控管
 export const FIREBASE = {
     version: '12.7.0',
