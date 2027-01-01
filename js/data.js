@@ -1,5 +1,5 @@
 // 讀課程資料、搜尋
-import { GENERAL_AREAS } from './config.js';
+import { GENERAL_AREAS, KINDS } from './config.js';
 import { parseTime, slotsOf } from './schedule.js';
 
 const cache = new Map();
@@ -48,6 +48,42 @@ export function notesFor(course, notes) {
         .map(name => ({ name, ...notes.teachers[name] }))
         .map(note => ({ ...note, other: note.areas.length > 0 && !note.areas.includes(area) }))
         .sort((a, b) => a.other - b.other);
+}
+
+/** 從授課大綱的評分項目看這門課有哪幾類。分組報告通常要上台，算上台報告；第 17、18 週的自主學習每門課都有，不算 */
+export function kindsFromGrading(items) {
+    const found = new Set();
+    for (const label of items.flatMap(([name]) => name.normalize('NFKC').split(/[；;]/))) {
+        if (/出席(?!音樂會)|出勤|出缺|缺席|點名|到課|上課準時|attendance/i.test(label)) found.add('點名');
+        if (/彈性|自主實作|自主學習(?!報告)|第\s*17|17th/.test(label)) continue;
+        const bare = label.replace(/[\d%％\s.:：]/g, '');
+        if (/考(?!核)|測驗|評量|quiz|exam/i.test(label) || /^期[中末]([及、/]期末)?(成績|測評)?$|^(mid|final)-?term$/i.test(bare)) found.add('考試');
+        const onStage = /上台|口頭|成果發|主題發表|辯論|簡報|ppt|分享|課堂報告|(小組|分組|團體).*報告|報告.*(小組|分組|團體)|presenta/i.test(label);
+        if (onStage) found.add('上台報告');
+        if (/心得|書面|寫作|論文|paper|essay/i.test(label) || (!onStage && /報告|report/i.test(label))) found.add('書面報告');
+    }
+    return [...found];
+}
+
+/**
+ * 這門通識有哪幾類（KINDS）：老師的整理和這學期的評分方式，有一邊提到就算。兩邊都沒資料是 null。
+ * 評的是別的領域的課時，這學期有評分方式就以評分方式為準，只留點名（那是老師的習慣，換一門課也一樣）。
+ */
+export function kindsOf(course, notes, items = []) {
+    const found = notesFor(course, notes).flatMap(note => (note.other && items.length ? note.kinds.filter(kind => kind === '點名') : note.kinds));
+    if (!found.length && !items.length) return null;
+    const all = [...found, ...kindsFromGrading(items)];
+    return KINDS.filter(kind => all.includes(kind));
+}
+
+/** 幫這學期的通識課標上 kinds，標完 data.kindsReady 是 true */
+export async function loadKinds(data) {
+    if (data.kindsReady) return;
+    const [notes, grading] = await Promise.all([loadTeacherNotes(), loadGrading(data.semester)]);
+    for (const course of data.list) {
+        if (GENERAL_AREAS[course.dept]) course.kinds = kindsOf(course, notes, grading[course.id]);
+    }
+    data.kindsReady = true;
 }
 
 export function prepare(raw) {
@@ -119,6 +155,7 @@ export function searchCourses(data, filter, { selected, blocked, reviews }) {
         if (filter.grade && course.grades && !course.grades.includes(filter.grade)) return false;
         if (filter.slots.size && !course.slots.some(slot => filter.slots.has(slot))) return false;
         if (!words.every(word => course.haystack.includes(word))) return false;
+        if (filter.without.size && course.kinds?.some(kind => filter.without.has(kind))) return false;
         if (filter.free && !chosen.has(course.id) && clashesWith(course, selected).length) return false;
         if (tagRules.length) {
             const tags = reviews[reviewKey(course)]?.tags || [];

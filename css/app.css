@@ -194,6 +194,10 @@ button.pill { gap: 4px; }
 .chip .icon { width: 13px; height: 13px; }
 .chip[aria-pressed="true"] { background: var(--slate); border-color: var(--slate); color: var(--slate-ink); }
 
+.without { display: grid; gap: 6px; font-size: 14px; }
+.without small { margin-left: 8px; color: var(--ink-soft); font-size: 12px; }
+.without .chip[aria-pressed="true"] { background: none; border-style: dashed; border-color: var(--line); color: var(--ink-soft); text-decoration: line-through; }
+
 .results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 16px; }
 .results h3 { padding: 16px 0 6px; }
 .results .count { display: flex; justify-content: space-between; padding: 10px 0 6px; color: var(--ink-soft); font-size: 14px; }

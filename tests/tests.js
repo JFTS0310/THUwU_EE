@@ -1,5 +1,6 @@
 import { blocksOf, conflictGroups, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, slotsText, timeText, visibleRange } from '../js/schedule.js';
-import { clashesWith, classTree, findDepts, groupCourses, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf, notesFor } from '../js/data.js';
+import { KINDS } from '../js/config.js';
+import { clashesWith, classTree, findDepts, groupCourses, normalize, prepare, kindsFromGrading, kindsOf, requiredClasses, requiredFor, searchCourses, typeOf, notesFor } from '../js/data.js';
 import { decodeLegacy, readShare } from '../js/share.js';
 import { fromLegacy } from '../js/store.js';
 
@@ -144,6 +145,38 @@ await test('通識老師的整理：看領域和老師，不看課名', async ()
     }
 });
 
+await test('通識的分類：評分項目', () => {
+    const kinds = text => kindsFromGrading(text.split('|').map(name => [name, '10'])).sort().join(' ');
+    same(kinds('出席率|期中考試|期末考試'), '考試 點名');
+    same(kinds('期中|期末|平時'), '考試');
+    same(kinds('期中、期末測驗|學期書面報告'), '書面報告 考試');
+    same(kinds('期末團體分組報告'), '上台報告');
+    same(kinds('期中個人心得報告'), '書面報告');
+    same(kinds('期中報告或期中考'), '書面報告 考試');
+    same(kinds('出席音樂會與心得報告'), '書面報告');
+    same(kinds('平時考核|第 17 與 18 週的學生自主實作|彈性學習週： 身體力行報告|學生自主實作表現評量'), '');
+    same(kinds('期末自主學習報告'), '書面報告');
+    same(kinds('學習反思⼼得'), '書面報告');
+    same(kinds('2期中成績—對我影響對深的繪本30%|課堂討論與發表'), '');
+    same(kinds('期中考30% ；期末考30% ；平時成績(出席、小考、小組討論) 35% ；學生自主實作5%'), '考試 點名');
+    same(kinds('midterm presentaion|Final exam and project|Particiipation'), '上台報告 考試');
+    same(kinds('Mid-term|Class attendance rate|term paper|Oral Presentation'), '上台報告 書面報告 考試 點名');
+});
+
+await test('通識的分類：整理和評分方式合起來', async () => {
+    const notes = { teachers: { 甲: { areas: ['自然'], kinds: ['書面報告', '點名'] }, 乙: { areas: [], kinds: [] } } };
+    const kinds = (dept, teacher, ...items) => kindsOf({ dept, teacher }, notes, items.map(name => [name, '50']));
+    same(kinds('S02', '甲', '期中考'), ['書面報告', '考試', '點名']);
+    same(kinds('S02', '甲'), ['書面報告', '點名']);
+    same(kinds('S03', '甲', '期中考'), ['考試', '點名']);
+    same(kinds('S03', '甲'), ['書面報告', '點名']);
+    same(kinds('S02', '丙'), null);
+    same(kinds('S02', '乙'), null);
+    same(kinds('S02', '丙', '平時'), []);
+    const { teachers } = await (await fetch('../course-data/teacher-notes.json')).json();
+    same(Object.values(teachers).flatMap(note => note.kinds).filter(kind => !KINDS.includes(kind)), []);
+});
+
 const { semesters } = await (await fetch('../course-data/index.json')).json();
 for (const { id, count } of semesters) {
     const data = prepare(await (await fetch(`../course-data/${id.replace('-', '')}.json`)).json());
@@ -162,7 +195,7 @@ for (const { id, count } of semesters) {
 
     await test(`${id}：搜尋、篩選、班級必修`, () => {
         const context = { selected: [], blocked: { teachers: [], courses: [] }, reviews: {} };
-        const base = { text: '', dept: '', grade: '', type: '', free: false, slots: new Set(), tags: {} };
+        const base = { text: '', dept: '', grade: '', type: '', free: false, slots: new Set(), tags: {}, without: new Set() };
         same(searchCourses(data, base, context).courses.length, 0);
         const all = searchCourses(data, { ...base, dept: '360' }, context);
         same(all.courses.length + all.stopped, data.list.filter(course => course.dept === '360').length);

@@ -1,6 +1,6 @@
-import { DAYS, EARLY_SITE, GENERAL_AREAS, GRADES, REVIEW_TAGS, SCHOOL_SITE, TYPES } from './config.js';
+import { DAYS, EARLY_SITE, GENERAL_AREAS, GRADES, KINDS, REVIEW_TAGS, SCHOOL_SITE, TYPES } from './config.js';
 import { $, confirmDialog, el, fill, icon, openDialog, saveFile, toast } from './dom.js';
-import { clashesWith, classTree, findDepts, groupCourses, hasFilter, loadGrading, loadSemester, loadSemesters, loadTeacherNotes, notesFor, normalize, requiredFor, reviewKey, sameCourse, searchCourses } from './data.js';
+import { clashesWith, classTree, findDepts, groupCourses, hasFilter, loadGrading, loadKinds, loadSemester, loadSemesters, loadTeacherNotes, notesFor, normalize, requiredFor, reviewKey, sameCourse, searchCourses } from './data.js';
 import { conflictGroups, creditSummary, findConflicts, roomsOf, slotsByDay, slotsText, timeText, visibleRange } from './schedule.js';
 import { fromLegacy, restore, selectedIds, setBlocked, setReview, setSelected, setSemester, setSetting, snapshot, store, whenSaved } from './store.js';
 import { readShare, shareUrl } from './share.js';
@@ -27,7 +27,7 @@ const app = {
 };
 
 function emptyFilter() {
-    return { text: '', dept: '', grade: '', type: '', free: false, slots: new Set(), tags: {} };
+    return { text: '', dept: '', grade: '', type: '', free: false, slots: new Set(), tags: {}, without: new Set() };
 }
 
 // ---------- 選課 ----------
@@ -189,7 +189,11 @@ function renderFilters() {
     const select = (key, label, options) => {
         const node = el('select.pill', {
             'aria-label': label,
-            onchange: event => { update(key, event.target.value); renderFilters(); },
+            onchange: event => {
+                if (key === 'type') filter.without.clear();
+                update(key, event.target.value);
+                renderFilters();
+            },
         }, el('option', { value: '' }, label), Object.entries(options).map(([value, name]) => el('option', { value }, name)));
         node.value = filter[key];
         node.classList.toggle('on', Boolean(filter[key]));
@@ -226,6 +230,18 @@ function renderFilters() {
                 'aria-label': `取消星期${DAYS[day - 1]}的時段`,
                 onclick: () => pickSlots(picked => slots.forEach(slot => picked.delete(slot))),
             }, slots.length > 7 ? `星期${DAYS[day - 1]}` : slotsText(slots), icon('close')))),
+        filter.type === 'general' && el('div.without', {},
+            el('p', {}, '不要的點一下刪掉', el('small', {}, '分組報告算上台；沒提到的會留著')),
+            el('div.chips', {}, KINDS.map(kind => el('button.chip', {
+                type: 'button',
+                'aria-pressed': String(filter.without.has(kind)),
+                'aria-label': `刪掉有${kind}的課`,
+                onclick: event => {
+                    if (!filter.without.delete(kind)) filter.without.add(kind);
+                    event.currentTarget.setAttribute('aria-pressed', String(filter.without.has(kind)));
+                    filtersChanged();
+                },
+            }, kind)))),
         hasTags && el('details', { open: tagRules > 0 }, el('summary', {}, tagRules ? `用我的標籤篩選（${tagRules}）` : '用我的標籤篩選'),
             el('div.tag-rules', {}, REVIEW_TAGS.map(tag => {
                 const rule = el('select', { 'aria-label': tag, onchange: event => { filter.tags[tag] = event.target.value; filtersChanged(); } },
@@ -234,6 +250,10 @@ function renderFilters() {
                 return el('label', {}, tag, rule);
             }))),
     );
+    if (filter.type === 'general' && !data.kindsReady) {
+        loadKinds(data).then(() => app.data === data && keepPlace($('#results'), renderResults))
+            .catch(() => toast('課程分類載入失敗，請重新整理再試'));
+    }
 }
 
 function filtersChanged() {
@@ -428,7 +448,8 @@ function courseRow(course, { selected, chosen, note, from, several = false, comp
             course.eng && el('span', {}, '英語授課'),
             left !== null && el('span', {}, left > 0 ? `餘 ${left}` : '額滿'),
             review?.rating > 0 && el('span', {}, `★ ${review.rating}`),
-            (review?.tags || []).map(tag => el('span', {}, tag))),
+            [...new Set([...(review?.tags || []), ...(course.kinds || [])])].map(tag => el('span', {}, tag)),
+            course.kinds === null && el('span', {}, '評分方式不明')),
         note && el('p.warn', {}, note),
         clash.length > 0 && el('p.warn', {}, `和${clash.map(other => other.name).join('、')}衝堂`),
         twin.length > 0 && el('p.muted', {}, `和已選的 ${twin.map(other => other.teacher || other.id).join('、')} 同時段`)),
@@ -614,6 +635,12 @@ function openCourse(course) {
         }).catch(() => fill(notes, el('p.muted', {}, '載入失敗，請稍後再試。')));
     }
 
+    const kinds = GENERAL_AREAS[course.dept] && el('p');
+    if (kinds) {
+        loadKinds(app.data).then(() => course.kinds?.length && fill(kinds,
+            el('b', {}, `這門課有${course.kinds.join('、')}`), el('span.muted', {}, '（看貼文和這學期的授課大綱）'))).catch(() => {});
+    }
+
     const block = (kind, value, label) => el('button', {
         type: 'button',
         onclick: event => {
@@ -632,7 +659,7 @@ function openCourse(course) {
         clash.length > 0 && el('p.notice', {}, `和課表上的${clash.map(other => `${other.name}（${timeText(other)}）`).join('、')}衝堂。`),
         el('div', {},
             el('h3', {}, '評分方式'), grading,
-            notes && [el('h3', {}, 'AI 簡單整理'), notes],
+            notes && [el('h3', {}, 'AI 簡單整理'), kinds, notes],
             el('h3', {}, '課程資料'),
             el('dl', {},
                 fact('課號', course.id),
