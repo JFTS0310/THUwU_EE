@@ -610,7 +610,7 @@ function openCourse(course) {
                 el('p', {}, note.text),
                 el('p.muted', {}, `${note.name}，評的是「${note.courses.join('」「')}」${note.other ? `（${note.areas.join('、')}領域，和這門課不同）` : ''}`,
                     note.posts.map((id, index) => el('a', { href: `https://www.dcard.tw/f/thu/p/${id}`, target: '_blank', rel: 'noopener' }, `貼文 ${index + 1}`))))),
-            el('p.muted', {}, found.length ? 'AI 從 Dcard 的搜尋結果整理，是學生的個人意見，多半是好幾年前的，課名和評分方式可能已經不同。' : '還沒有整理到這位老師的評價。'));
+            el('p.muted', {}, found.length ? 'AI 讀 Dcard 的貼文和留言整理，是學生的個人意見，有些是好幾年前的，課名和評分方式可能已經不同。' : '還沒有整理到這位老師的評價。'));
         }).catch(() => fill(notes, el('p.muted', {}, '載入失敗，請稍後再試。')));
     }
 
