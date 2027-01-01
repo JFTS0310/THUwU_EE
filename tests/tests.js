@@ -1,5 +1,5 @@
 import { blocksOf, conflictGroups, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, slotsText, timeText, visibleRange } from '../js/schedule.js';
-import { clashesWith, classTree, findDepts, groupCourses, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf } from '../js/data.js';
+import { clashesWith, classTree, findDepts, groupCourses, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf, notesFor } from '../js/data.js';
 import { decodeLegacy, readShare } from '../js/share.js';
 import { fromLegacy } from '../js/store.js';
 
@@ -128,6 +128,20 @@ await test('必修班級：還沒正式公布的學期，開放加修的年級�
     same(classes('化材系2A,2B', true), '化材系2A 化材系2B');
     same(classes('生科系1,生科系生醫組1,2', true), '生科系1 生科系生醫組1');
     same(['電機碩2', '電機系3,4,電機碩1,2', '共必修3,4', '企管系2,會計系2', ''].map(name => classes(name, true)), ['', '', '', '', '']);
+});
+
+await test('通識老師的整理：看領域和老師，不看課名', async () => {
+    const notes = { teachers: { 甲: { areas: ['自然'] }, 乙: { areas: ['社會'] }, 丙: { areas: [] } } };
+    const pick = (dept, teacher) => notesFor({ dept, teacher }, notes).map(note => note.name + (note.other ? '*' : '')).join(' ');
+    same(pick('S02', '甲'), '甲');
+    same(pick('S02', '乙/甲/丁'), '甲 乙*');
+    same(pick('S01', '丙'), '丙');
+    same(pick('360', '甲'), '');
+    same(pick('S02', undefined), '');
+    const { teachers } = await (await fetch('../course-data/teacher-notes.json')).json();
+    for (const [name, note] of Object.entries(teachers)) {
+        same([name, note.text.length > 10, note.courses.length > 0, note.posts.length > 0 && note.posts.every(id => /^\d+$/.test(id))], [name, true, true, true]);
+    }
 });
 
 const { semesters } = await (await fetch('../course-data/index.json')).json();

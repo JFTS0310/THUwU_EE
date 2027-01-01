@@ -371,6 +371,10 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 1
 .detail dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .detail dt { color: var(--ink-soft); }
 .detail dd { overflow-wrap: anywhere; }
+.notes { display: grid; gap: 12px; }
+.notes > div { display: grid; gap: 4px; }
+.notes .muted { font-size: 13px; }
+.notes a { margin-left: 8px; }
 .grading { width: 100%; border-collapse: collapse; font-size: 14px; }
 .grading td { padding: 3px 0; vertical-align: middle; }
 .grading td:last-child { text-align: right; width: 44px; }

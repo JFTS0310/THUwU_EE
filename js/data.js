@@ -1,4 +1,5 @@
 // 讀課程資料、搜尋
+import { GENERAL_AREAS } from './config.js';
 import { parseTime, slotsOf } from './schedule.js';
 
 const cache = new Map();
@@ -28,6 +29,25 @@ export function loadGrading(id) {
         gradingCache.set(id, request);
     }
     return gradingCache.get(id);
+}
+
+let notesRequest;
+
+/** 通識老師的 AI 簡單整理，格式見 teacher-notes.json */
+export function loadTeacherNotes() {
+    notesRequest ??= getJson('teacher-notes.json');
+    notesRequest.catch(() => { notesRequest = undefined; });
+    return notesRequest;
+}
+
+/** 這門通識課的老師有哪些整理；不同領域的標 other 排後面。areas 空的是舊制領域或看不出領域，不標 */
+export function notesFor(course, notes) {
+    const area = GENERAL_AREAS[course.dept];
+    if (!area) return [];
+    return (course.teacher || '').split('/').filter(name => Object.hasOwn(notes.teachers, name))
+        .map(name => ({ name, ...notes.teachers[name] }))
+        .map(note => ({ ...note, other: note.areas.length > 0 && !note.areas.includes(area) }))
+        .sort((a, b) => a.other - b.other);
 }
 
 export function prepare(raw) {

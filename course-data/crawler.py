@@ -10,23 +10,27 @@
     1151.json           課程清單
     1151.grading.json   評分方式，網頁打開課程說明時才載入
 
-新學期的課會先出現在學校的舊系統（fsis），那時還沒有教室、人數和評分方式，
+新學期的課會先出現在學校的舊系統（fsis），那時還沒有教室和人數（評分方式另外從授課大綱網站抓），
 檔案裡會標 "early":true；等課程資訊網正式公布，就自動改用正式資料。
 """
 import argparse
 import datetime
 import html
 import json
+import os
 import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BASE = "https://course.thu.edu.tw"
 EARLY_BASE = "https://fsis.thu.edu.tw/wwwstud"
+EARLY_SYLLABUS = "https://desc.ithu.tw"
+EARLY_WORKERS = 4         # 舊系統一次開幾條連線
 HERE = Path(__file__).resolve().parent
 TAIPEI = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -236,19 +240,25 @@ def fetch_early(year, term):
     form = fetch(f"{EARLY_BASE}/frontend/CourseList.php")
     options = re.search(r'name="i_majr".*?</select>', form, re.S).group(0)
     depts = {code: name for code, name in re.findall(r'<option value="(\w+)"[^>]*>([^<]*)', options) if code not in EARLY_SKIP}
-    courses, english = {}, set()
-    for count, dept in enumerate(depts, 1):
-        for level in "AEF":     # 日間部、進修部、研究所
-            page = fetch(f"{EARLY_BASE}/COURSE/05_deptopServer.php", {
-                "sel_id": "", "i_year": year, "i_term": term, "i_majr": dept, "i_stype": level, "i_teac": "", "i_cour": ""})
-            for course in parse_early(page, term, dept):
+
+    def grab(query):
+        dept, level = query
+        page = fetch(f"{EARLY_BASE}/COURSE/05_deptopServer.php", {
+            "sel_id": "", "i_year": year, "i_term": term, "i_majr": dept, "i_stype": level, "i_teac": "", "i_cour": ""})
+        time.sleep(0.2)
+        return dept, parse_early(page, term, dept)
+
+    courses, english, codes = {}, set(), list(depts)
+    with ThreadPoolExecutor(EARLY_WORKERS) as pool:
+        for group in (codes[:20], codes[20:]):
+            # A 日間部、E 進修部、F 研究所
+            for dept, found in pool.map(grab, [(dept, level) for dept in group for level in "AEF"]):
                 if dept == "engpro":
-                    english.add(course["id"])
+                    english.update(course["id"] for course in found)
                 else:
-                    courses[course["id"]] = course
-            time.sleep(0.2)
-        if count == 20 and not courses:
-            break               # 前 20 個系所都沒課，就是還沒公布
+                    courses.update((course["id"], course) for course in found)
+            if not courses:
+                break               # 前 20 個系所都沒課，就是還沒公布
     for course_id in english & courses.keys():
         courses[course_id]["eng"] = 1
     full_names = {}
@@ -256,6 +266,43 @@ def fetch_early(year, term):
         full_names.update(read_json(path, {}).get("depts", {}))
     used = {course["dept"] for course in courses.values()}
     return [courses[key] for key in sorted(courses)], {code: full_names.get(code, depts[code]) for code in used}
+
+
+def parse_early_grading(page):
+    """授課大綱的評分表：序號、項目、比例、說明。老師還沒填時，整段都不會出現。"""
+    if "Course Plan of Tunghai" not in page:
+        raise ValueError("授課大綱的頁面不完整")
+    match = re.search(r"Grading Policy\)(.*?)</table>", page, re.S)
+    items = []
+    if match and "Percentage" in match.group(1):
+        for row in match.group(1).split("</tr>"):
+            cells = [plain(cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+            if len(cells) == 4 and cells[0].isdigit() and cells[1] and cells[2].rstrip("% ") not in ("", "0"):
+                items.append([cells[1], cells[2].rstrip("% ")])
+    return items
+
+
+def update_early_grading(year, term, courses, grading):
+    """開學前老師會陸續補大綱，所以每次全部重抓；抓不到的保留上次的。"""
+    def grab(course_id):
+        try:
+            return course_id, parse_early_grading(fetch(f"{EARLY_SYLLABUS}/{year}/{term}/{course_id}", tries=2))
+        except Exception as error:
+            print(f"  {course_id} 評分方式抓不到：{error}", flush=True)
+            return course_id, None
+
+    failed = 0
+    with ThreadPoolExecutor(EARLY_WORKERS) as pool:
+        for course_id, items in pool.map(grab, [course["id"] for course in courses]):
+            if items is not None:
+                grading[course_id] = items
+                continue
+            failed += 1
+            if failed >= 10:
+                print("  失敗太多次，剩下的下次再抓")
+                pool.shutdown(cancel_futures=True)
+                break
+    print(f"  評分方式：{sum(bool(items) for items in grading.values())} 門已填", flush=True)
 
 
 def early_colleges(dept_names):
@@ -350,6 +397,8 @@ def update(year, term, detail_mode):
     grading = read_json(grading_path, {}).get("grading", {})
     alive = {course["id"] for course in courses}
     grading = {key: value for key, value in grading.items() if key in alive}
+    if early and detail_mode != "0":
+        update_early_grading(year, term, courses, grading)
     todo = [] if early else pick_details(courses, grading, detail_mode)
     failed = 0
     for count, course_id in enumerate(todo, 1):
@@ -405,7 +454,8 @@ def main():
         try:
             update(*upcoming, args.details)
         except (Exception, SystemExit) as error:    # 下一學期抓不到，不影響這學期的更新
-            print(f"{'-'.join(upcoming)}：這次沒抓到，下次再試（{error}）")
+            message = f"{'-'.join(upcoming)}：這次沒抓到，下次再試（{error}）"
+            print(f"::warning::{message}" if os.environ.get("GITHUB_ACTIONS") else message)   # 讓 Actions 頁面看得到
     print("網頁上的學期：" + "、".join(item["id"] for item in write_index()))
 
 

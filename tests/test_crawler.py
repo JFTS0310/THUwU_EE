@@ -85,6 +85,16 @@ class EarlyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             crawler.parse_early("Internal Error", "2", "360")
 
+    def test_grading(self):
+        head = "東海大學教師授課計劃表 Course Plan of Tunghai University "
+        row = "<tr><td>{}</td><td style='x'>{}</td><td>{}</td><td></td></tr>"
+        table = "評分方式&nbsp;(Grading Policy)<br><table><tr><td>&nbsp;</td><td>項目</td><td><b>配分比例<br>Percentage</b></td><td>說明</td></tr>"
+        page = head + table + row.format(1, "作業, 出席", "50%") + row.format(2, "期末考", "50%") + row.format(3, "", "0%") + "</table>"
+        self.assertEqual(crawler.parse_early_grading(page), [["作業, 出席", "50"], ["期末考", "50"]])
+        self.assertEqual(crawler.parse_early_grading(head), [])
+        with self.assertRaises(ValueError):
+            crawler.parse_early_grading("Service Unavailable")
+
     def test_time_with_rooms_stays(self):
         self.assertEqual(crawler.early_time("五/3[H103] 二/6,7[H104]"), "五/3[H103] 二/6,7[H104]")
         self.assertEqual(crawler.early_time(""), "")

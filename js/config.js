@@ -36,6 +36,9 @@ export const REVIEW_TAGS = ['考試', '點名', '分組', '書面報告', '上�
 // 舊版網站只有 115-1，沒有記學期的舊資料都算這個學期
 export const LEGACY_SEMESTER = '115-1';
 
+// 通識改版過，課名都換了，所以老師評價用「領域＋老師」對，不看課名
+export const GENERAL_AREAS = { S01: '人文', S02: '自然', S03: '社會', S47: '永續實踐', S48: 'AI 思維', S49: 'AI 思維' };
+
 export const SCHOOL_SITE = 'https://course.thu.edu.tw';
 
 // 課程資訊網還沒公布的學期（資料裡標 early），授課大綱先看這裡
