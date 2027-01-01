@@ -1,6 +1,6 @@
 // 課表的畫面
 import { DAYS, PERIOD_INDEX } from './config.js';
-import { el } from './dom.js';
+import { el, icon } from './dom.js';
 import { blocksOf, findConflicts, layoutDay, slotText, visibleRange } from './schedule.js';
 
 /** 每節一列，20 分鐘的長下課另外插一條空隙，課表看起來就跟一天的節奏一樣 */
@@ -20,15 +20,27 @@ export function occupiedRows(courses) {
     return new Set(courses.flatMap(blocksOf).flatMap(({ from, to }) => Array.from({ length: to - from + 1 }, (_, i) => from + i)));
 }
 
-const TRACK_SIZE = { gap: '10px', lunch: 'minmax(26px, .5fr)', period: 'minmax(var(--row), 1fr)' };
+const TRACK_SIZE = { gap: 'var(--rest)', lunch: 'minmax(var(--lunch), .5fr)', period: 'minmax(var(--row), 1fr)' };
 
-export function renderTimetable(root, { courses, settings, picked, preview, onSlot, onCourse }) {
-    const { days, periods } = visibleRange(courses, settings);
-    const { tracks, line } = rowPlan(periods, occupiedRows(courses));
+/** preview：滑過去的那門課；leaving：換班時會被換掉的那班，先變淡；suggest：課表還空著時，先用虛線畫出班上的必修課 */
+export function renderTimetable(root, { courses, settings, picked, preview, leaving, suggest = [], onSlot, onDay, onCourse, onRemove }) {
+    const drawn = [...courses, ...suggest];
+    const { days, periods } = visibleRange(drawn, settings);
+    const { tracks, line } = rowPlan(periods, occupiedRows(drawn));
     const column = Object.fromEntries(days.map((day, index) => [day, index + 2]));
     const nodes = [el('div.corner')];
 
-    days.forEach(day => nodes.push(el('div.day', { style: { 'grid-column': column[day] } }, `星期${DAYS[day - 1]}`)));
+    const busy = new Set(courses.flatMap(course => course.slots));
+    days.forEach(day => {
+        const free = periods.map(period => `${day}-${period.id}`).filter(slot => !busy.has(slot));
+        nodes.push(el('button.day', {
+            type: 'button',
+            title: `找星期${DAYS[day - 1]}的課`,
+            disabled: !onDay || !free.length,
+            style: { 'grid-column': column[day] },
+            onclick: () => onDay(free),
+        }, `星期${DAYS[day - 1]}`));
+    });
 
     for (const period of periods) {
         const row = line[PERIOD_INDEX[period.id]] + 2;
@@ -55,13 +67,15 @@ export function renderTimetable(root, { courses, settings, picked, preview, onSl
     const all = courses.flatMap(course => blocksOf(course).map(block => ({ ...block, course })));
     for (const day of days) {
         for (const block of layoutDay(all.filter(item => item.day === day))) {
-            nodes.push(blockNode(block, { column, line, clash: conflicts.has(block.course.id) && block.lanes > 1, onCourse }));
+            nodes.push(blockNode(block, { column, line, clash: conflicts.has(block.course.id) && block.lanes > 1, leaving: block.course === leaving, onCourse, onRemove }));
         }
     }
-    if (preview) {
-        for (const block of blocksOf(preview)) {
-            if (!(block.day in column) || !(block.from in line) || !(block.to in line)) continue;
-            nodes.push(blockNode({ ...block, course: preview, lane: 0, lanes: 1 }, { column, line, ghost: true }));
+    const ghosts = (preview ? [preview] : suggest).flatMap(course => blocksOf(course).map(block => ({ ...block, course })))
+        .filter(block => block.day in column && block.from in line && block.to in line);
+    for (const day of days) {
+        for (const block of layoutDay(ghosts.filter(item => item.day === day))) {
+            const clash = !suggest.includes(block.course) && courses.some(course => course !== leaving && course.slots.some(slot => block.course.slots.includes(slot)));
+            nodes.push(blockNode(block, { column, line, ghost: true, clash }));
         }
     }
 
@@ -70,18 +84,23 @@ export function renderTimetable(root, { courses, settings, picked, preview, onSl
     root.replaceChildren(...nodes);
 }
 
-function blockNode({ course, day, from, to, room, lane, lanes }, { column, line, clash, ghost, onCourse }) {
-    const classes = ['block', course.type, clash && 'clash', ghost && 'ghost', to === from && 'single', lanes > 1 && 'shared'].filter(Boolean);
-    return el(ghost ? 'div' : 'button', {
-        type: ghost ? undefined : 'button',
+function blockNode({ course, day, from, to, room, lane, lanes }, { column, line, clash, ghost, leaving, onCourse, onRemove }) {
+    const classes = ['block', course.type, clash && 'clash', ghost && 'ghost', leaving && 'leaving', to === from && 'single', lanes > 1 && 'shared'].filter(Boolean);
+    const text = [el('strong', {}, course.name), el('span', {}, course.teacher), room && el('em', {}, room)];
+    return el('div', {
         className: classes.join(' '),
-        title: ghost ? undefined : `${course.name} ${course.teacher || ''} ${room}`.trim(),
+        'data-id': course.id,
         style: {
             'grid-column': column[day],
             'grid-row': `${line[from] + 2} / ${line[to] + 3}`,
             '--lane': lane,
             '--lanes': lanes,
         },
-        onclick: onCourse && (() => onCourse(course)),
-    }, el('strong', {}, course.name), el('span', {}, course.teacher), room && el('em', {}, room));
+    },
+    ghost ? el('div.block-text', {}, text) : el('button.block-text', {
+        type: 'button',
+        title: `${course.name} ${course.teacher || ''} ${room}`.trim(),
+        onclick: () => onCourse(course),
+    }, text),
+    !ghost && onRemove && el('button.block-remove', { type: 'button', title: '移除', 'aria-label': `移除 ${course.name}`, onclick: () => onRemove(course) }, icon('close')));
 }

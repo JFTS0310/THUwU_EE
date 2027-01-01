@@ -82,6 +82,50 @@ export function findConflicts(courses) {
     return new Map([...conflicts].map(([id, others]) => [id, [...others]]));
 }
 
+/** 撞在一起的課分成一堆一堆：[{ courses, slots }]，slots 是重疊的時段 */
+export function conflictGroups(courses) {
+    const conflicts = findConflicts(courses);
+    const seen = new Set();
+    const groups = [];
+    for (const course of courses) {
+        if (seen.has(course.id) || !conflicts.has(course.id)) continue;
+        const group = [];
+        const queue = [course];
+        seen.add(course.id);
+        while (queue.length) {
+            const current = queue.shift();
+            group.push(current);
+            for (const other of conflicts.get(current.id)) {
+                if (!seen.has(other.id)) { seen.add(other.id); queue.push(other); }
+            }
+        }
+        const counts = new Map();
+        for (const slot of group.flatMap(slotsOf)) counts.set(slot, (counts.get(slot) || 0) + 1);
+        groups.push({ courses: group, slots: [...counts].filter(([, count]) => count > 1).map(([slot]) => slot).sort(bySlot) });
+    }
+    return groups;
+}
+
+const bySlot = (a, b) => {
+    const [[dayA, periodA], [dayB, periodB]] = [a.split('-'), b.split('-')];
+    return dayA - dayB || PERIOD_INDEX[periodA] - PERIOD_INDEX[periodB];
+};
+
+/** 時段寫成「三 6,7,8　五 3」 */
+export function slotsText(slots) {
+    return slotsByDay(slots).map(([day, items]) => `${DAYS[day - 1]} ${items.map(slot => slot.split('-')[1]).join(',')}`).join('　');
+}
+
+/** ['5-3', '3-6', '3-7'] → [['3', ['3-6', '3-7']], ['5', ['5-3']]] */
+export function slotsByDay(slots) {
+    const days = new Map();
+    for (const slot of [...slots].sort(bySlot)) {
+        const day = slot.split('-')[0];
+        days.set(day, [...(days.get(day) || []), slot]);
+    }
+    return [...days];
+}
+
 export function timeText(course) {
     if (!course.segments.length) return '時間另訂';
     return course.segments.map(({ day, periods }) => `${DAYS[day - 1]} ${periods.join(',')}`).join('　');

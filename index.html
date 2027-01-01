@@ -21,6 +21,7 @@
         </a>
         <select id="semester" aria-label="學期"></select>
         <p id="credits" class="credits" aria-live="polite"></p>
+        <button type="button" id="clashes" class="clashes" hidden></button>
         <div class="actions">
             <button type="button" id="copy-link"></button>
             <button type="button" id="download"></button>
@@ -29,6 +30,7 @@
         </div>
     </header>
     <div id="menu" popover></div>
+    <div id="depts" class="depts" popover></div>
     <div id="banner" class="banner" hidden></div>
 
     <main>
@@ -44,8 +46,10 @@
             <section id="panel-mine" role="tabpanel" aria-labelledby="tab-mine" class="results"></section>
         </aside>
         <section class="board" aria-label="課表">
+            <div id="starter" class="starter" hidden></div>
             <div id="timetable" class="timetable"></div>
             <div id="untimed" class="untimed" hidden></div>
+            <p id="offgrid" class="offgrid" hidden></p>
         </section>
     </main>
 

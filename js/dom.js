@@ -31,6 +31,8 @@ const ICONS = {
     link: 'M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.700l1-1',
     download: 'M12 4v11M7 10.500l5 5 5-5M5 20h14',
     more: 'M5 12h.01M12 12h.01M19 12h.01',
+    chevron: 'M7 10l5 5 5-5',
+    out: 'M9 6h9v9M18 6L7 17',
     grid: 'M4 5h16v15H4zM4 10h16M10 10v10',
     list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
 };
@@ -66,13 +68,13 @@ export function toast(message, { action, onAction, error = false } = {}) {
 }
 
 /** 開一個對話框，回傳按下的按鈕值；按 Esc 或點外面回傳 null */
-export function openDialog({ title, body, buttons = [], className = '' }) {
+export function openDialog({ title, summary, body, buttons = [], className = '' }) {
     return new Promise(resolve => {
         let result = null;
         const dialog = el('dialog', { className });
         const finish = value => { result = value; dialog.close(); };
         dialog.append(
-            el('header', {}, el('h2', {}, title),
+            el('header', {}, el('div', {}, el('h2', {}, title), summary),
                 el('button.ghost.square', { type: 'button', 'aria-label': '關閉', onclick: () => finish(null) }, icon('close'))),
             el('div.dialog-body', {}, body),
         );

@@ -1,5 +1,5 @@
-import { blocksOf, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, timeText, visibleRange } from '../js/schedule.js';
-import { classTree, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf } from '../js/data.js';
+import { blocksOf, conflictGroups, creditSummary, findConflicts, layoutDay, parseTime, slotsOf, slotsText, timeText, visibleRange } from '../js/schedule.js';
+import { clashesWith, classTree, findDepts, groupCourses, normalize, prepare, requiredClasses, requiredFor, searchCourses, typeOf } from '../js/data.js';
 import { decodeLegacy, readShare } from '../js/share.js';
 import { fromLegacy } from '../js/store.js';
 
@@ -56,6 +56,17 @@ await test('衝堂要兩邊都列出來', () => {
     same([...conflicts].map(([id, others]) => [id, others.map(other => other.id)]), [['A', ['B']], ['B', ['A']]]);
 });
 
+await test('撞在一起的課分成同一堆，列出重疊的時段', () => {
+    const groups = conflictGroups([make('A', '一/1,2'), make('B', '一/2,3'), make('C', '一/3'), make('D', '二/2'), make('E', '五/10,11'), make('F', '五/11')]);
+    same(groups.map(({ courses, slots }) => [courses.map(course => course.id).join(''), slotsText(slots)]), [['ABC', '一 2,3'], ['EF', '五 11']]);
+});
+
+await test('同一門課的別班不算衝堂', () => {
+    const section = (id, name, dept) => ({ id, name, dept, slots: ['1-2'] });
+    const mine = [section('1', '電子學', '360'), section('2', '通識', 'S1')];
+    same(clashesWith(section('3', '電子學', '360'), mine).map(course => course.id), ['2']);
+});
+
 await test('有晚上或週末的課時自動展開', () => {
     const settings = { hideWeekend: true, trimTimetable: true };
     same(visibleRange([], settings).periods.length, 10);
@@ -85,6 +96,23 @@ await test('搜尋時全形半形、臺台通用', () => {
     same(normalize('電子學（Ⅱ）臺灣'), '電子學(ii)台灣');
 });
 
+await test('同名的課收成一組，課名符合的排前面', () => {
+    const course = (id, name, dept) => ({ id, name, dept });
+    const list = [course('1', '數位電子學', 'A'), course('2', '音樂', 'B'), course('3', '電子學', 'C'), course('4', '電子學', 'C')];
+    const ids = groups => groups.map(group => group.courses.map(item => item.id).join('+'));
+    same(ids(groupCourses(list, '電子學')), ['3+4', '1', '2']);
+    same(ids(groupCourses(list)), ['1', '2', '3+4']);
+    const tied = [course('1', '電子學實驗', 'A'), course('2', '電子學(一)', 'B'), course('3', '電子學(二)', 'C')];
+    same(ids(groupCourses(tied, '電子學', 'C')), ['3', '2', '1']);
+});
+
+await test('開課單位可以打簡稱', () => {
+    const data = { depts: { 1: '資訊工程學系', 2: '資訊管理學系', 3: '中國文學系' }, colleges: [['工', ['1']], ['管', ['2']], ['文', ['3']]] };
+    same(findDepts(data, '資工'), [['工', ['1']]]);
+    same(findDepts(data, '中文'), [['文', ['3']]]);
+    same(findDepts(data, '').length, 3);
+});
+
 await test('共同課程看單位分類', () => {
     same(typeOf({ dept: 'S10', req: 1 }, '體育室'), 'sport');
     same(typeOf({ dept: '360', req: 1 }, '電機工程學系'), 'required');
@@ -95,6 +123,7 @@ await test('必修班級：還沒正式公布的學期，開放加修的年級�
     const classes = (name, early) => requiredClasses({ type: 'required', class: name }, early).map(pair => pair.join('')).join(' ');
     same(classes('電機系1A'), '電機系1A');
     same(classes('資工系1,2'), '');
+    same(classes('資工系2A '), '資工系2A');
     same(classes('電機系2B,3', true), '電機系2B');
     same(classes('化材系2A,2B', true), '化材系2A 化材系2B');
     same(classes('生科系1,生科系生醫組1,2', true), '生科系1 生科系生醫組1');

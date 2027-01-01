@@ -59,7 +59,7 @@ export function drawTimetable(courses, settings, semester, scale = 2) {
         const row = line[PERIOD_INDEX[period.id]];
         const top = tops[row];
         const tall = SIZE[tracks[row]];
-        ctx.fillStyle = tracks[row] === 'lunch' ? '#f7f9fa' : '#eff2f5';
+        ctx.fillStyle = tracks[row] === 'lunch' ? '#f5f7f9' : '#ebf0f4';
         days.forEach((_, index) => ctx.fillRect(left + DAY_WIDTH * index + 2, top + 2, DAY_WIDTH - 4, tall - 4));
         const middle = top + tall / 2;
         text(period.id, MARGIN + 18, middle, 20, '#1d2733', { weight: 700, align: 'center' });
@@ -99,7 +99,9 @@ function drawLabel(ctx, { course, room }, x, y, width, height, ink, text) {
     const details = [course.teacher, room].filter(Boolean);
     const maxLines = Math.max(1, Math.min(3, Math.floor((height - 14 - details.length * 20) / 24)));
     const names = wrap(ctx, course.name, width, maxLines);
-    let cursor = y + (height - names.length * 24 - details.length * 20) / 2 + 12;
+    // 和畫面一樣字靠上，只有一節的才置中
+    const space = height - names.length * 24 - details.length * 20;
+    let cursor = y + Math.min(space / 2, 14) + 12;
     for (const name of names) {
         text(name, x, cursor, 19, ink, { weight: 700 });
         cursor += 24;
